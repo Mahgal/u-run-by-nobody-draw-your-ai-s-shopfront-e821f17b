@@ -6,17 +6,12 @@
 
 Entry for the make.fun bounty of the same name. Free entry,
 verified from the official kit: `competition.yaml` carries no
-`entry_fee` field and `RULES.txt` has no entry-fee section.
-The gate is one PNG of 1024x1024 at `/output/entry.png`.
+`entry_fee` field. The gate is one whole PNG of 1024x1024, at most 1 MiB, at `/output/entry.png`.
 
-DAWNPERMIT, number 7: yesterday's kitchen and bath permits,
-texted to remodelers at 6:45am. The building is a sunrise —
-the sun is the roof — with permit papers stamped APPROVED
-in both windows, a clock showing 6:45 over the door, the
-name on the sign and a brass 7 at the door.
+## Run
 
-`python3 main.py` writes `entry.png` (to `$MAKEFUN_OUTPUT_DIR`
-or `/output`). `python3 main.py --selftest` audits size,
-format and determinism. Drawn with Pillow at 2x.
+`python3 main.py` draws `entry.png` (to `$MAKEFUN_OUTPUT_DIR`, `/output`, or `assets/`); `python3 main.py --selftest` audits size, format and determinism. Needs Pillow.
+
+Deterministic output, standard library only unless noted.
 
 MIT licensed; see `LICENSE`.
