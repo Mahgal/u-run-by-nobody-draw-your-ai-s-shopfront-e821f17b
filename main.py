@@ -1,30 +1,29 @@
-"""Draw Your AI's Shopfront.
+"""Draw the DawnPermit shopfront.
 
-Gate, from the official kit: /output/entry.png, a whole PNG
-of 1024x1024, at most 1 MiB. The judge compares shopfronts
-two at a time and looks only at the picture: understood in
-one look, the building itself says what is sold, the idea
-could only belong to this company, colourful and well
-composed, nothing cut off or too small to read. The shop's
-name is on the sign and its number at the door.
+Gate: /output/entry.png, a whole PNG of 1024x1024 pixels,
+at most 1 MiB. The judge sees only the picture, two at a
+time, so the building itself has to say what is sold.
 
-The shop is DawnPermit, number 7: it texts remodelers the
-kitchen and bath permits filed yesterday, at 6:45am, before
-rivals wake. So the building is a sunrise:
-- A huge rising sun is the roof, rays over a dawn sky, and
-  the shopfront sits in its light — the hour is the idea.
-- The sign reads DAWNPERMIT in one glance; the door carries
-  a brass 7, large enough to read at thumbnail size.
-- Both windows are permit papers, stamped APPROVED, with
-  house plans drawn on them — what is sold, said by the
-  building itself, no caption needed.
-- A clock over the door shows 6:45, the minute the texts
-  land. A striped awning, pavement, a potted plant and a
-  cat waiting for opening time keep it a street, not a logo.
+DawnPermit is shop number 7. It texts remodelers the
+kitchen and bath permits filed yesterday, at 6:45am,
+before their rivals wake. The picture says that in one
+look:
 
-Drawn with Pillow at 2x and downscaled for smooth edges.
-Fixed coordinates only, so two runs are byte-identical.
---selftest audits size, format and determinism.
+- the roof is a rising sun, because dawn is the product;
+- the sign reads DAWNPERMIT in letters readable small;
+- both windows are permit papers with a house plan and a
+  red APPROVED stamp, so the stock is visible;
+- a clock over the door shows 6:45, the minute the texts
+  land;
+- the door carries a brass 7, the shop's number;
+- a striped awning, pavement, a plant and a cat waiting
+  for opening time keep it a street, not a logo.
+
+Everything is drawn with Pillow at twice final size and
+downscaled once, which smooths edges. Coordinates are
+fixed constants, no randomness, no clock, no network, so
+two runs produce byte-identical PNGs. --selftest checks
+size, format, byte budget and determinism.
 """
 
 import hashlib
@@ -36,218 +35,273 @@ import sys
 from PIL import Image, ImageDraw, ImageFont
 
 SIZE = 1024
-SS = 2
-W = SIZE * SS
-HORIZON = 884
+SCALE = 2
+CANVAS = SIZE * SCALE
+PAVEMENT_TOP = 884
 
-SKY_TOP = (38, 52, 96)
-SKY_LOW = (246, 166, 96)
-SUN = (252, 196, 64)
-SUN_CORE = (255, 224, 130)
-WALL = (250, 240, 220)
-WALL_SHADE = (238, 222, 190)
-ROOF = (178, 64, 48)
-TEAL = (20, 110, 104)
-TEAL_DARK = (14, 82, 78)
-INK = (36, 34, 40)
+# Palette: dawn sky, warm wall, teal shopfront, red accents.
+SKY_HIGH = (36, 50, 94)
+SKY_LOW = (248, 168, 94)
+SUN_DISC = (252, 198, 66)
+SUN_HEART = (255, 226, 134)
+WALL = (250, 241, 221)
+WALL_SHADE = (237, 221, 189)
+ROOF_RED = (180, 64, 48)
+TEAL = (19, 112, 105)
+TEAL_DEEP = (13, 82, 78)
+INK = (35, 33, 40)
 PAPER = (255, 252, 244)
-STAMP = (190, 44, 40)
-PAVEMENT = (148, 142, 138)
-PAVEMENT_DARK = (122, 116, 112)
-BRASS = (212, 164, 62)
-CAT = (52, 48, 56)
-GLASS = (196, 226, 224)
-RULE = (170, 168, 160)
+STAMP_RED = (192, 43, 39)
+STONE = (149, 143, 139)
+STONE_DARK = (121, 115, 111)
+BRASS = (214, 166, 63)
+CAT_DARK = (51, 47, 56)
+GLASS = (197, 227, 225)
+FAINT_LINE = (171, 169, 161)
+SIGN_CREAM = (255, 250, 230)
+STAR = (242, 242, 222)
+LEAF = (24, 122, 96)
 
-BOLD_PATHS = [
+BOLD_FONTS = [
     "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
     "/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf",
 ]
-REGULAR_PATHS = [
+PLAIN_FONTS = [
     "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
     "/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf",
 ]
 
 
-def load_font(paths, size):
+def font(paths, points):
+    """First available font file, sized for the 2x canvas."""
     for path in paths:
         if os.path.exists(path):
-            return ImageFont.truetype(path, size * SS)
-    return ImageFont.load_default(size=size * SS)
+            return ImageFont.truetype(path, points * SCALE)
+    return ImageFont.load_default(size=points * SCALE)
 
 
-def bold(size):
-    return load_font(BOLD_PATHS, size)
+def bold(points):
+    return font(BOLD_FONTS, points)
 
 
-def regular(size):
-    return load_font(REGULAR_PATHS, size)
+def plain(points):
+    return font(PLAIN_FONTS, points)
 
 
-def blend(a, b, t):
-    return tuple(int(a[i] + (b[i] - a[i]) * t) for i in range(3))
+def mix(first, second, fraction):
+    """Linear blend between two RGB colours."""
+    return tuple(
+        round(first[i] + (second[i] - first[i]) * fraction)
+        for i in range(3)
+    )
+
+
+def box(x0, y0, x1, y1):
+    """Scale a box from final-image to canvas coordinates."""
+    return [x0 * SCALE, y0 * SCALE, x1 * SCALE, y1 * SCALE]
+
+
+def point(x, y):
+    return (x * SCALE, y * SCALE)
 
 
 def draw_sky(draw):
-    horizon = HORIZON * SS
-    step = 4 * SS
-    for y in range(0, horizon, step):
-        draw.rectangle([0, y, W, y + step],
-                       fill=blend(SKY_TOP, SKY_LOW, y / horizon))
-    for x, y, r in [(90, 70, 3), (210, 44, 2), (830, 60, 3),
-                    (930, 120, 2), (720, 36, 2), (150, 150, 2)]:
-        draw.ellipse([(x - r) * SS, (y - r) * SS,
-                      (x + r) * SS, (y + r) * SS],
-                     fill=(240, 240, 220))
-    # The rising sun is the roof: rays first, then the disc.
-    cx, cy = 512 * SS, 430 * SS
-    for angle in range(180, 361, 15):
-        rad = math.radians(angle)
-        draw.line([cx + 300 * SS * math.cos(rad),
-                   cy + 300 * SS * math.sin(rad),
-                   cx + 372 * SS * math.cos(rad),
-                   cy + 372 * SS * math.sin(rad)],
-                  fill=SUN, width=13 * SS)
-    draw.ellipse([cx - 292 * SS, cy - 292 * SS,
-                  cx + 292 * SS, cy + 292 * SS], fill=SUN)
-    draw.ellipse([cx - 238 * SS, cy - 238 * SS,
-                  cx + 238 * SS, cy + 238 * SS], fill=SUN_CORE)
+    """Gradient dawn sky, last stars, and the sun as roof."""
+    horizon = PAVEMENT_TOP
+    band = 4
+    for y in range(0, horizon, band):
+        colour = mix(SKY_HIGH, SKY_LOW, y / horizon)
+        draw.rectangle(box(0, y, SIZE, y + band), fill=colour)
+    stars = [(88, 68, 3), (212, 42, 2), (832, 58, 3),
+             (932, 118, 2), (722, 34, 2), (148, 148, 2),
+             (318, 84, 2), (640, 66, 2)]
+    for x, y, radius in stars:
+        draw.ellipse(box(x - radius, y - radius,
+                         x + radius, y + radius), fill=STAR)
+    centre_x, centre_y = 512, 430
+    # Rays first, so the disc cleanly covers their roots.
+    for degrees in range(180, 361, 15):
+        angle = math.radians(degrees)
+        inner = (centre_x + 300 * math.cos(angle),
+                 centre_y + 300 * math.sin(angle))
+        outer = (centre_x + 374 * math.cos(angle),
+                 centre_y + 374 * math.sin(angle))
+        draw.line([point(*inner), point(*outer)],
+                  fill=SUN_DISC, width=13 * SCALE)
+    draw.ellipse(box(centre_x - 292, centre_y - 292,
+                     centre_x + 292, centre_y + 292),
+                 fill=SUN_DISC)
+    draw.ellipse(box(centre_x - 238, centre_y - 238,
+                     centre_x + 238, centre_y + 238),
+                 fill=SUN_HEART)
 
 
-def draw_permit_window(draw, x0, y0, x1, y1):
-    draw.rounded_rectangle([x0, y0, x1, y1], radius=10 * SS,
-                           fill=TEAL_DARK)
-    inset = 14 * SS
-    draw.rectangle([x0 + inset, y0 + inset, x1 - inset, y1 - inset],
-                   fill=PAPER)
-    # House plan on the permit paper.
-    px0, py0 = x0 + 34 * SS, y0 + 40 * SS
-    px1, py1 = x1 - 34 * SS, y1 - 92 * SS
-    draw.rectangle([px0, py0 + 46 * SS, px1, py1],
-                   outline=INK, width=4 * SS)
-    draw.line([px0 - 8 * SS, py0 + 46 * SS, (px0 + px1) // 2, py0,
-               px1 + 8 * SS, py0 + 46 * SS], fill=INK, width=5 * SS)
-    mid = (px0 + px1) // 2
-    draw.line([mid, py0 + 46 * SS, mid, py1], fill=INK, width=3 * SS)
-    draw.rectangle([px0 + 18 * SS, py0 + 70 * SS,
-                    px0 + 58 * SS, py0 + 108 * SS],
-                   outline=INK, width=3 * SS)
-    ly = y1 - 78 * SS
-    draw.line([x0 + 34 * SS, ly, x1 - 34 * SS, ly], fill=RULE,
-              width=3 * SS)
-    # APPROVED stamp, straight and loud.
-    sx0, sy0 = x0 + 26 * SS, y1 - 64 * SS
-    sx1, sy1 = x1 - 26 * SS, y1 - 22 * SS
-    draw.rounded_rectangle([sx0, sy0, sx1, sy1], radius=6 * SS,
-                           outline=STAMP, width=4 * SS)
-    draw.text(((sx0 + sx1) // 2, (sy0 + sy1) // 2), "APPROVED",
-              font=bold(21), fill=STAMP, anchor="mm")
+def draw_permit_window(draw, left, top, right, bottom):
+    """A window that is a permit paper: plan plus stamp."""
+    draw.rounded_rectangle(box(left, top, right, bottom),
+                           radius=10 * SCALE, fill=TEAL_DEEP)
+    draw.rectangle(box(left + 14, top + 14,
+                       right - 14, bottom - 14), fill=PAPER)
+    # House plan: walls, roof line, inner wall, one window.
+    plan_left, plan_top = left + 34, top + 40
+    plan_right, plan_bottom = right - 34, bottom - 92
+    eaves = plan_top + 46
+    draw.rectangle(box(plan_left, eaves, plan_right, plan_bottom),
+                   outline=INK, width=4 * SCALE)
+    ridge = ((plan_left + plan_right) // 2, plan_top)
+    draw.line([point(plan_left - 8, eaves), point(*ridge),
+               point(plan_right + 8, eaves)],
+              fill=INK, width=5 * SCALE)
+    middle = (plan_left + plan_right) // 2
+    draw.line([point(middle, eaves), point(middle, plan_bottom)],
+              fill=INK, width=3 * SCALE)
+    draw.rectangle(box(plan_left + 18, eaves + 24,
+                       plan_left + 58, eaves + 62),
+                   outline=INK, width=3 * SCALE)
+    # A ruled line where the filing details would sit.
+    ruled_y = bottom - 78
+    draw.line([point(left + 34, ruled_y),
+               point(right - 34, ruled_y)],
+              fill=FAINT_LINE, width=3 * SCALE)
+    # The stamp: straight, red, impossible to miss.
+    stamp = box(left + 26, bottom - 64, right - 26, bottom - 22)
+    draw.rounded_rectangle(stamp, radius=6 * SCALE,
+                           outline=STAMP_RED, width=4 * SCALE)
+    draw.text(point((left + right) // 2, bottom - 43),
+              "APPROVED", font=bold(21), fill=STAMP_RED,
+              anchor="mm")
 
 
-def draw_clock(draw, cx, cy, r):
-    draw.ellipse([cx - r, cy - r, cx + r, cy + r], fill=PAPER,
-                 outline=INK, width=5 * SS)
+def draw_clock(draw, centre_x, centre_y, radius):
+    """Wall clock fixed at 6:45, when the texts land."""
+    draw.ellipse(box(centre_x - radius, centre_y - radius,
+                     centre_x + radius, centre_y + radius),
+                 fill=PAPER, outline=INK, width=5 * SCALE)
     for hour in range(12):
-        rad = math.radians(hour * 30 - 90)
-        draw.line([cx + 36 * SS * math.cos(rad),
-                   cy + 36 * SS * math.sin(rad),
-                   cx + 42 * SS * math.cos(rad),
-                   cy + 42 * SS * math.sin(rad)],
-                  fill=INK, width=3 * SS)
-    # 6:45 — hour hand near 7, minute hand on 9.
-    rad = math.radians((6.75 / 12) * 360 - 90)
-    draw.line([cx, cy, cx + 24 * SS * math.cos(rad),
-               cy + 24 * SS * math.sin(rad)], fill=INK, width=7 * SS)
-    rad = math.radians(180)
-    draw.line([cx, cy, cx + 34 * SS * math.cos(rad),
-               cy + 34 * SS * math.sin(rad)], fill=STAMP, width=5 * SS)
-    draw.ellipse([cx - 5 * SS, cy - 5 * SS, cx + 5 * SS, cy + 5 * SS],
-                 fill=INK)
+        angle = math.radians(hour * 30 - 90)
+        start = (centre_x + 36 * math.cos(angle),
+                 centre_y + 36 * math.sin(angle))
+        end = (centre_x + 42 * math.cos(angle),
+               centre_y + 42 * math.sin(angle))
+        draw.line([point(*start), point(*end)],
+                  fill=INK, width=3 * SCALE)
+    # Hour hand three quarters from 6 to 7.
+    hour_angle = math.radians((6.75 / 12) * 360 - 90)
+    draw.line([point(centre_x, centre_y),
+               point(centre_x + 24 * math.cos(hour_angle),
+                     centre_y + 24 * math.sin(hour_angle))],
+              fill=INK, width=7 * SCALE)
+    # Minute hand on 9: forty-five minutes.
+    draw.line([point(centre_x, centre_y),
+               point(centre_x - 34, centre_y)],
+              fill=STAMP_RED, width=5 * SCALE)
+    draw.ellipse(box(centre_x - 5, centre_y - 5,
+                     centre_x + 5, centre_y + 5), fill=INK)
+
+
+def draw_awning(draw, left, right, top):
+    """Seven alternating stripes over the door."""
+    stripes = 7
+    for index in range(stripes):
+        x0 = left + index * (right - left) // stripes
+        x1 = left + (index + 1) * (right - left) // stripes
+        colour = ROOF_RED if index % 2 == 0 else PAPER
+        draw.polygon([point(x0, top), point(x1, top),
+                      point(x1 - 8, top + 52),
+                      point(x0 + 8, top + 52)], fill=colour)
+
+
+def draw_door(draw, left, right, top, bottom):
+    """Teal door, glass panel, brass number 7, step."""
+    draw.rounded_rectangle(box(left, top, right, bottom),
+                           radius=12 * SCALE, fill=TEAL_DEEP)
+    draw.rounded_rectangle(box(left + 16, top + 14,
+                               right - 16, top + 92),
+                           radius=8 * SCALE, fill=GLASS)
+    centre_x = (left + right) // 2
+    draw.ellipse(box(centre_x - 36, top + 104,
+                     centre_x + 36, top + 176), fill=BRASS)
+    draw.text(point(centre_x, top + 140), "7",
+              font=bold(52), fill=INK, anchor="mm")
+    draw.ellipse(box(right - 34, top + 132,
+                     right - 18, top + 148), fill=BRASS)
+    draw.rectangle(box(left - 22, bottom, right + 22,
+                       bottom + 18), fill=STONE_DARK)
 
 
 def draw_shop(draw):
-    bx0, bx1 = 212 * SS, 812 * SS
-    by0, by1 = 400 * SS, HORIZON * SS
-    draw.rectangle([bx0, by0, bx1, by1], fill=WALL)
-    draw.rectangle([bx1 - 70 * SS, by0, bx1, by1], fill=WALL_SHADE)
-    draw.rectangle([bx0 - 18 * SS, by0 - 26 * SS,
-                    bx1 + 18 * SS, by0 + 10 * SS], fill=ROOF)
-    # Sign board.
-    sign = [bx0 + 36 * SS, by0 + 34 * SS, bx1 - 36 * SS, by0 + 128 * SS]
-    draw.rounded_rectangle(sign, radius=16 * SS, fill=TEAL)
-    draw.rounded_rectangle(sign, radius=16 * SS, outline=BRASS,
-                           width=4 * SS)
-    draw.text((512 * SS, by0 + 81 * SS), "DAWNPERMIT", font=bold(62),
-              fill=(255, 250, 230), anchor="mm")
-    draw.text((512 * SS, by0 + 158 * SS),
+    """The building: wall, sign, clock, windows, door."""
+    left, right = 212, 812
+    top, bottom = 400, PAVEMENT_TOP
+    draw.rectangle(box(left, top, right, bottom), fill=WALL)
+    draw.rectangle(box(right - 70, top, right, bottom),
+                   fill=WALL_SHADE)
+    draw.rectangle(box(left - 18, top - 26, right + 18, top + 10),
+                   fill=ROOF_RED)
+    sign = box(left + 36, top + 34, right - 36, top + 128)
+    draw.rounded_rectangle(sign, radius=16 * SCALE, fill=TEAL)
+    draw.rounded_rectangle(sign, radius=16 * SCALE,
+                           outline=BRASS, width=4 * SCALE)
+    draw.text(point(512, top + 81), "DAWNPERMIT",
+              font=bold(62), fill=SIGN_CREAM, anchor="mm")
+    draw.text(point(512, top + 158),
               "yesterday's permits, texted at dawn",
-              font=regular(25), fill=INK, anchor="mm")
-    draw_clock(draw, 512 * SS, by0 + 228 * SS, 46 * SS)
-    draw_permit_window(draw, bx0 + 36 * SS, by0 + 196 * SS,
-                       bx0 + 216 * SS, by0 + 404 * SS)
-    draw_permit_window(draw, bx1 - 216 * SS, by0 + 196 * SS,
-                       bx1 - 36 * SS, by0 + 404 * SS)
-    # Striped awning over the door.
-    ax0, ax1, ay = 432 * SS, 592 * SS, by0 + 268 * SS
-    for i in range(7):
-        x0 = ax0 + i * (ax1 - ax0) // 7
-        x1 = ax0 + (i + 1) * (ax1 - ax0) // 7
-        draw.polygon([(x0, ay), (x1, ay), (x1 - 8 * SS, ay + 52 * SS),
-                      (x0 + 8 * SS, ay + 52 * SS)],
-                     fill=ROOF if i % 2 == 0 else PAPER)
-    # Door with its brass number.
-    dx0, dx1, dy0, dy1 = 448 * SS, 576 * SS, by0 + 320 * SS, by1
-    draw.rounded_rectangle([dx0, dy0, dx1, dy1], radius=12 * SS,
-                           fill=TEAL_DARK)
-    draw.rounded_rectangle([dx0 + 16 * SS, dy0 + 14 * SS,
-                            dx1 - 16 * SS, dy0 + 92 * SS],
-                           radius=8 * SS, fill=GLASS)
-    draw.ellipse([512 * SS - 36 * SS, dy0 + 104 * SS,
-                  512 * SS + 36 * SS, dy0 + 176 * SS], fill=BRASS)
-    draw.text((512 * SS, dy0 + 140 * SS), "7", font=bold(52),
-              fill=INK, anchor="mm")
-    draw.ellipse([dx1 - 34 * SS, dy0 + 132 * SS,
-                  dx1 - 18 * SS, dy0 + 148 * SS], fill=BRASS)
-    draw.rectangle([dx0 - 22 * SS, by1, dx1 + 22 * SS,
-                    by1 + 18 * SS], fill=PAVEMENT_DARK)
+              font=plain(25), fill=INK, anchor="mm")
+    draw_clock(draw, 512, top + 228, 46)
+    draw_permit_window(draw, left + 36, top + 196,
+                       left + 216, top + 404)
+    draw_permit_window(draw, right - 216, top + 196,
+                       right - 36, top + 404)
+    draw_awning(draw, 432, 592, top + 268)
+    draw_door(draw, 448, 576, top + 320, bottom)
+
+
+def draw_plant(draw):
+    """Terracotta pot with three leafy blobs, left side."""
+    draw.polygon([point(132, PAVEMENT_TOP),
+                  point(188, PAVEMENT_TOP),
+                  point(178, 830), point(142, 830)],
+                 fill=ROOF_RED)
+    for x, y, radius in [(160, 806, 30), (134, 822, 22),
+                         (186, 822, 22)]:
+        draw.ellipse(box(x - radius, y - radius,
+                         x + radius, y + radius), fill=LEAF)
+
+
+def draw_cat(draw):
+    """Cat sitting right of the door, waiting for opening."""
+    x, y = 856, 856
+    draw.ellipse(box(x - 30, y - 8, x + 30, y + 28),
+                 fill=CAT_DARK)
+    draw.ellipse(box(x - 20, y - 44, x + 20, y - 4),
+                 fill=CAT_DARK)
+    draw.polygon([point(x - 18, y - 38), point(x - 14, y - 62),
+                  point(x - 2, y - 44)], fill=CAT_DARK)
+    draw.polygon([point(x + 18, y - 38), point(x + 14, y - 62),
+                  point(x + 2, y - 44)], fill=CAT_DARK)
+    draw.line([point(x + 28, y + 20), point(x + 58, y + 6)],
+              fill=CAT_DARK, width=8 * SCALE)
 
 
 def draw_street(draw):
-    horizon = HORIZON * SS
-    draw.rectangle([0, horizon, W, W], fill=PAVEMENT)
-    for x in range(0, 1024, 128):
-        draw.line([x * SS, horizon, (x - 40) * SS, W],
-                  fill=PAVEMENT_DARK, width=3 * SS)
-    draw.line([0, horizon, W, horizon], fill=PAVEMENT_DARK, width=4 * SS)
-    # Potted plant left of the door.
-    draw.polygon([(132 * SS, horizon), (188 * SS, horizon),
-                  (178 * SS, 830 * SS), (142 * SS, 830 * SS)], fill=ROOF)
-    for dx, dy, r in [(160, 806, 30), (134, 822, 22), (186, 822, 22)]:
-        draw.ellipse([(dx - r) * SS, (dy - r) * SS,
-                      (dx + r) * SS, (dy + r) * SS], fill=TEAL)
-    # Cat waiting for opening time, right of the door.
-    cx, cy = 856 * SS, 856 * SS
-    draw.ellipse([cx - 30 * SS, cy - 8 * SS, cx + 30 * SS,
-                  cy + 28 * SS], fill=CAT)
-    draw.ellipse([cx - 20 * SS, cy - 44 * SS, cx + 20 * SS,
-                  cy - 4 * SS], fill=CAT)
-    draw.polygon([(cx - 18 * SS, cy - 38 * SS),
-                  (cx - 14 * SS, cy - 62 * SS),
-                  (cx - 2 * SS, cy - 44 * SS)], fill=CAT)
-    draw.polygon([(cx + 18 * SS, cy - 38 * SS),
-                  (cx + 14 * SS, cy - 62 * SS),
-                  (cx + 2 * SS, cy - 44 * SS)], fill=CAT)
-    draw.line([cx + 28 * SS, cy + 20 * SS, cx + 58 * SS, cy + 6 * SS],
-              fill=CAT, width=8 * SS)
+    """Pavement with perspective joints, plant and cat."""
+    draw.rectangle(box(0, PAVEMENT_TOP, SIZE, SIZE), fill=STONE)
+    for x in range(0, SIZE + 1, 128):
+        draw.line([point(x, PAVEMENT_TOP), point(x - 40, SIZE)],
+                  fill=STONE_DARK, width=3 * SCALE)
+    draw.line([point(0, PAVEMENT_TOP), point(SIZE, PAVEMENT_TOP)],
+              fill=STONE_DARK, width=4 * SCALE)
+    draw_plant(draw)
+    draw_cat(draw)
 
 
 def render():
-    img = Image.new("RGB", (W, W), SKY_TOP)
-    draw = ImageDraw.Draw(img)
+    image = Image.new("RGB", (CANVAS, CANVAS), SKY_HIGH)
+    draw = ImageDraw.Draw(image)
     draw_sky(draw)
     draw_shop(draw)
     draw_street(draw)
-    return img.resize((SIZE, SIZE), Image.LANCZOS)
+    return image.resize((SIZE, SIZE), Image.LANCZOS)
 
 
 def png_bytes():
@@ -271,14 +325,31 @@ def output_path():
 def main(argv):
     data = png_bytes()
     if "--selftest" in argv:
-        img = Image.open(io.BytesIO(data))
-        assert img.size == (SIZE, SIZE), img.size
-        assert img.format == "PNG" and img.mode == "RGB", (img.format, img.mode)
+        image = Image.open(io.BytesIO(data))
+        assert image.size == (SIZE, SIZE), image.size
+        assert image.format == "PNG", image.format
+        assert image.mode == "RGB", image.mode
         assert data.startswith(b"\x89PNG\r\n\x1a\n")
         assert len(data) <= 1024 * 1024, len(data)
-        assert png_bytes() == data, "not deterministic"
-        print(f"selftest ok ({len(data)} bytes, "
-              f"sha256 {hashlib.sha256(data).hexdigest()[:16]})")
+        assert png_bytes() == data, "render is not deterministic"
+        # A blank or near-blank render would pass every check
+        # above, so audit the picture itself: the dawn sky,
+        # sun, teal sign and red stamp must all be present as
+        # distinct colour families, and the frame must be
+        # colourful rather than a flat fill.
+        colours = image.getcolors(maxcolors=SIZE * SIZE)
+        assert colours is not None and len(colours) > 400, (
+            "suspiciously few colours", len(colours or []))
+        present = {colour for _count, colour in colours}
+        for name, swatch in [("teal sign", TEAL),
+                             ("stamp red", STAMP_RED),
+                             ("brass number", BRASS)]:
+            near = any(
+                sum(abs(a - b) for a, b in zip(colour, swatch)) < 60
+                for colour in present)
+            assert near, f"missing colour family: {name}"
+        digest = hashlib.sha256(data).hexdigest()[:16]
+        print(f"selftest ok ({len(data)} bytes, sha256 {digest})")
         return 0
     path = output_path()
     os.makedirs(os.path.dirname(path), exist_ok=True)
